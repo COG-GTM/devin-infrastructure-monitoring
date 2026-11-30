@@ -16,6 +16,22 @@ function getOptionalNumber(searchParams: URLSearchParams, key: string) {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function isJsonMediaType(contentType: string | null) {
+  const mediaType = contentType?.split(";")[0]?.trim();
+  return Boolean(mediaType?.includes("application/json") || mediaType?.endsWith("+json"));
+}
+
+// Forward the upstream JSON body as-is instead of parsing it and serializing it again.
+async function proxyJson(request: { asResponse(): Promise<Response> }) {
+  const upstream = await request.asResponse();
+  if (upstream.status === 204) return Response.json(null);
+  if (!isJsonMediaType(upstream.headers.get("content-type"))) return Response.json(await upstream.text());
+  if (upstream.headers.get("content-length") === "0") return Response.json(undefined);
+  return new Response(await upstream.arrayBuffer(), {
+    headers: { "Content-Type": "application/json;charset=utf-8" },
+  });
+}
+
 async function listAuditLogs(req: Request) {
   if (!process.env.DEVIN_PLATFORM_API_KEY) {
     return Response.json({ error: "DEVIN_PLATFORM_API_KEY is not configured." }, { status: 500 });
@@ -36,7 +52,7 @@ async function listAuditLogs(req: Request) {
       apiKey: process.env.DEVIN_PLATFORM_API_KEY,
       baseURL: process.env.DEVIN_PLATFORM_BASE_URL || DEFAULT_DEVIN_API_BASE_URL,
     });
-    return Response.json(await client.enterprise.listAuditLogs(query));
+    return await proxyJson(client.enterprise.listAuditLogs(query));
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
@@ -59,7 +75,7 @@ async function listHypervisors(req: Request) {
       apiKey: process.env.DEVIN_PLATFORM_API_KEY,
       baseURL: process.env.DEVIN_PLATFORM_BASE_URL || DEFAULT_DEVIN_API_BASE_URL,
     });
-    return Response.json(await client.enterprise.listHypervisors(query));
+    return await proxyJson(client.enterprise.listHypervisors(query));
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
@@ -75,7 +91,7 @@ async function getQueueStatus() {
       apiKey: process.env.DEVIN_PLATFORM_API_KEY,
       baseURL: process.env.DEVIN_PLATFORM_BASE_URL || DEFAULT_DEVIN_API_BASE_URL,
     });
-    return Response.json(await client.enterprise.getQueueStatus());
+    return await proxyJson(client.enterprise.getQueueStatus());
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
@@ -97,7 +113,7 @@ async function listGitConnections(req: Request) {
       apiKey: process.env.DEVIN_PLATFORM_API_KEY,
       baseURL: process.env.DEVIN_PLATFORM_BASE_URL || DEFAULT_DEVIN_API_BASE_URL,
     });
-    return Response.json(await client.enterprise.gitProviders.listConnections(query));
+    return await proxyJson(client.enterprise.gitProviders.listConnections(query));
   } catch (err) {
     return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
